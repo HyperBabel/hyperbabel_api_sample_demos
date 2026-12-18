@@ -15,6 +15,20 @@ import * as realtime from '../realtime/hyperbabelRealtime.js';
 import { formatMessageTime } from '../utils/timeUtils.js';
 import { callEventLabel } from '../callEvents.js';
 
+/**
+ * The API accepts chat messages of up to 2,000 characters (UTF-16 code units,
+ * the same unit as the `maxlength` attribute). Longer ones are rejected with
+ * HTTP 400.
+ */
+const MAX_MESSAGE_LENGTH = 2000;
+
+/** Cuts `text` to MAX_MESSAGE_LENGTH without splitting a surrogate pair (emoji). */
+function clampMessage(text) {
+  if (text.length <= MAX_MESSAGE_LENGTH) return text;
+  const last = text.charCodeAt(MAX_MESSAGE_LENGTH - 1);
+  return text.slice(0, last >= 0xd800 && last <= 0xdbff ? MAX_MESSAGE_LENGTH - 1 : MAX_MESSAGE_LENGTH);
+}
+
 export async function renderChat(roomId, navigate) {
   const user = JSON.parse(localStorage.getItem('hb_user') || '{}');
   if (!user.user_id) return navigate('#/login');
@@ -52,7 +66,7 @@ export async function renderChat(roomId, navigate) {
       <div class="chat-input-row">
         <button id="attach-image" class="btn-ghost" title="Image">🖼</button>
         <button id="attach-file" class="btn-ghost" title="File">📎</button>
-        <input id="msg-input" placeholder="Type a message and press Enter" autofocus />
+        <input id="msg-input" placeholder="Type a message and press Enter" maxlength="${MAX_MESSAGE_LENGTH}" autofocus />
         <button id="send">Send</button>
       </div>
     </div>
@@ -279,7 +293,8 @@ export async function renderChat(roomId, navigate) {
   async function editMessageFlow(msg) {
     const next = prompt('Edit message:', msg.content);
     if (next == null) return;
-    const trimmed = next.trim();
+    // prompt() has no length limit — clamp before sending.
+    const trimmed = clampMessage(next.trim());
     if (!trimmed) return;
     try {
       const res = await unitedChat.editMessage(roomId, msg.id, user.user_id, trimmed);
@@ -309,7 +324,7 @@ export async function renderChat(roomId, navigate) {
 
   async function send() {
     const input = document.getElementById('msg-input');
-    const text = input.value.trim();
+    const text = clampMessage(input.value.trim());
     if (!text || state.sending) return;
     state.sending = true;
     const replyTo = state.replyTo?.id;

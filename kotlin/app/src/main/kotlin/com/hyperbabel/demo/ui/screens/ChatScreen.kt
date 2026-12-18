@@ -125,6 +125,19 @@ private const val MAX_CALL_TARGETS = 2
 /** At most one typing ping per this interval — it counts against the per-minute rate limit. */
 private const val TYPING_PING_INTERVAL_MS = 3_000L
 
+/**
+ * The API accepts chat messages of up to 2,000 characters, counted in UTF-16
+ * code units. Longer ones are rejected with HTTP 400.
+ */
+private const val MAX_MESSAGE_LENGTH = 2_000
+
+/** Cuts [text] to [MAX_MESSAGE_LENGTH] without splitting a surrogate pair (emoji). */
+private fun clampMessage(text: String): String {
+    if (text.length <= MAX_MESSAGE_LENGTH) return text
+    val end = if (Character.isHighSurrogate(text[MAX_MESSAGE_LENGTH - 1])) MAX_MESSAGE_LENGTH - 1 else MAX_MESSAGE_LENGTH
+    return text.substring(0, end)
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun ChatScreen(roomId: String, onBack: () -> Unit, onStartCall: () -> Unit) {
@@ -439,7 +452,8 @@ fun ChatScreen(roomId: String, onBack: () -> Unit, onStartCall: () -> Unit) {
             OutlinedTextField(
                 value = input,
                 onValueChange = {
-                    input = it
+                    // Keep the draft within the API's message limit (pasted text included).
+                    input = clampMessage(it)
                     val now = System.currentTimeMillis()
                     if (now - lastTypingPing > TYPING_PING_INTERVAL_MS) {
                         lastTypingPing = now
@@ -459,7 +473,7 @@ fun ChatScreen(roomId: String, onBack: () -> Unit, onStartCall: () -> Unit) {
             )
             Button(
                 onClick = {
-                    val text = input.trim()
+                    val text = clampMessage(input.trim())
                     if (text.isEmpty()) return@Button
                     val sendingReplyTo = replyTo
                     input = ""
@@ -523,13 +537,13 @@ fun ChatScreen(roomId: String, onBack: () -> Unit, onStartCall: () -> Unit) {
             title = { Text("Edit message") },
             text = {
                 OutlinedTextField(
-                    value = editText, onValueChange = { editText = it },
+                    value = editText, onValueChange = { editText = clampMessage(it) },
                     modifier = Modifier.fillMaxWidth(),
                 )
             },
             confirmButton = {
                 TextButton(onClick = {
-                    val text = editText.trim()
+                    val text = clampMessage(editText.trim())
                     editFor = null
                     if (text.isNotBlank()) {
                         scope.launch {

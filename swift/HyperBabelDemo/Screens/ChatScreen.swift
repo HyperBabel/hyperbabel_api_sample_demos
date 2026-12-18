@@ -196,7 +196,12 @@ struct ChatScreen: View {
             }
             TextField("Type a message", text: $input)
                 .textFieldStyle(.roundedBorder)
-                .onChange(of: input) { _ in pingTyping() }
+                .onChange(of: input) { value in
+                    // Keep the draft within the API's message limit (pasted text included).
+                    let clamped = clampMessage(value)
+                    if clamped != value { input = clamped }
+                    pingTyping()
+                }
             Button("Send") { Task { await send() } }
                 .buttonStyle(.borderedProminent)
                 .disabled(sending)
@@ -514,7 +519,7 @@ struct ChatScreen: View {
     }
 
     private func send() async {
-        let text = input.trimmingCharacters(in: .whitespaces)
+        let text = clampMessage(input.trimmingCharacters(in: .whitespaces))
         guard !text.isEmpty else { return }
         sending = true
         let savedReply = replyTo
@@ -581,7 +586,7 @@ struct ChatScreen: View {
 
     private func saveEdit() async {
         guard let msg = editFor else { return }
-        let next = editText.trimmingCharacters(in: .whitespaces)
+        let next = clampMessage(editText.trimmingCharacters(in: .whitespaces))
         editFor = nil
         guard !next.isEmpty else { return }
         do {
@@ -711,4 +716,23 @@ struct ChatScreen: View {
         }
         return "application/octet-stream"
     }
+}
+
+/// The API accepts chat messages of up to 2,000 characters, counted in UTF-16
+/// code units. Longer ones are rejected with HTTP 400.
+private let maxMessageLength = 2000
+
+/// Cuts `text` to `maxMessageLength` UTF-16 code units at a whole character,
+/// so an emoji at the limit is dropped rather than split.
+private func clampMessage(_ text: String) -> String {
+    guard text.utf16.count > maxMessageLength else { return text }
+    var out = ""
+    var units = 0
+    for ch in text {
+        let width = ch.utf16.count
+        if units + width > maxMessageLength { break }
+        out.append(ch)
+        units += width
+    }
+    return out
 }

@@ -21,6 +21,13 @@ import { useState, useRef, useEffect } from 'react';
 const TYPING_THROTTLE_MS = 3000;
 
 /**
+ * The API accepts chat messages of up to 2,000 characters (UTF-16 code units,
+ * the same unit as the `maxLength` attribute). Longer ones are rejected with
+ * HTTP 400.
+ */
+export const MAX_MESSAGE_LENGTH = 2000;
+
+/**
  * @param {object} props
  * @param {function} props.onSendMessage   — Called with message text
  * @param {function} [props.onFileUpload]  — Called with File object
@@ -151,6 +158,7 @@ export default function ChatInput({
           onKeyDown={handleKeyDown}
           placeholder={placeholder}
           rows={1}
+          maxLength={MAX_MESSAGE_LENGTH}
         />
 
         {/* Send button */}

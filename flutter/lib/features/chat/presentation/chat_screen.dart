@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -13,6 +14,34 @@ import '../../../core/realtime/hyperbabel_realtime_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/time_utils.dart';
 import 'members_sheet.dart';
+
+/// The API accepts chat messages of up to 2,000 characters, counted in UTF-16
+/// code units. Longer ones are rejected with HTTP 400.
+const int kMaxMessageLength = 2000;
+
+/// Cuts [text] to [kMaxMessageLength] without splitting a surrogate pair (emoji).
+String clampMessage(String text) {
+  if (text.length <= kMaxMessageLength) return text;
+  var end = kMaxMessageLength;
+  final last = text.codeUnitAt(end - 1);
+  if (last >= 0xD800 && last <= 0xDBFF) end -= 1;
+  return text.substring(0, end);
+}
+
+/// Keeps a text field within [kMaxMessageLength] (typed and pasted text alike).
+class _MessageLengthFormatter extends TextInputFormatter {
+  const _MessageLengthFormatter();
+
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
+    if (newValue.text.length <= kMaxMessageLength) return newValue;
+    final clamped = clampMessage(newValue.text);
+    return TextEditingValue(
+      text: clamped,
+      selection: TextSelection.collapsed(offset: clamped.length),
+    );
+  }
+}
 
 /// Room-aware chat surface for the HyperBabel demo. Loads message history,
 /// publishes new messages (text + image), and exposes long-press edit / delete
@@ -319,7 +348,7 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _sendText() async {
-    final text = _msgController.text.trim();
+    final text = clampMessage(_msgController.text.trim());
     if (text.isEmpty || _userId == null) return;
     setState(() => _sending = true);
     final replyId = (_replyTo?['id'] ?? _replyTo?['message_id']) as String?;
@@ -442,6 +471,7 @@ class _ChatScreenState extends State<ChatScreen> {
           controller: controller,
           autofocus: true,
           maxLines: null,
+          inputFormatters: const [_MessageLengthFormatter()],
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
@@ -453,13 +483,14 @@ class _ChatScreenState extends State<ChatScreen> {
       ),
     );
     if (newContent == null || newContent.isEmpty) return;
+    final content = clampMessage(newContent);
     try {
-      await _repo.editMessage(widget.roomId, id, userId: _userId!, content: newContent);
+      await _repo.editMessage(widget.roomId, id, userId: _userId!, content: content);
       setState(() {
         final idx = _messages.indexWhere((m) =>
             (m['id'] ?? m['message_id']) == id);
         if (idx >= 0) {
-          _messages[idx] = {..._messages[idx], 'content': newContent};
+          _messages[idx] = {..._messages[idx], 'content': content};
         }
       });
     } catch (e) {
@@ -825,6 +856,7 @@ class _ChatScreenState extends State<ChatScreen> {
                         contentPadding: EdgeInsets.zero,
                       ),
                       maxLines: null,
+                      inputFormatters: const [_MessageLengthFormatter()],
                       textInputAction: TextInputAction.send,
                       onSubmitted: (_) => _sendText(),
                       onChanged: (_) => _onTyping(),

@@ -35,6 +35,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import dayjs from 'dayjs';
 import { formatMessageTime, formatDateSeparator, initLocale } from '../utils/timeUtils';
+import { MAX_MESSAGE_LENGTH } from './ChatInput';
 
 // Call events are stored as `video_call` system messages with EMPTY content;
 // what happened is in metadata.event. Events without a label (e.g.
@@ -769,6 +770,7 @@ export default function ChatMessageList({ messages = [], currentUserId, pinnedMs
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                         <textarea
                           value={editingContent}
+                          maxLength={MAX_MESSAGE_LENGTH}
                           onChange={e => setEditingContent(e.target.value)}
                           onKeyDown={e => {
                             if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); onEdit('save', msg.id, editingContent); }
